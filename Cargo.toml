@@ -1,6 +1,6 @@
 [package]
 name = "dwm"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/drivasperez/dwm"
