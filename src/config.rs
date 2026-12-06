@@ -100,6 +100,8 @@ pub fn parse_conductor_json(input: &str) -> Result<crate::hooks::Hooks> {
         .scripts
         .map(|s| crate::hooks::Hooks {
             setup: s.setup,
+            // Conductor has no leases, so no release script.
+            release: None,
             run: s.run,
             archive: s.archive,
         })
@@ -158,8 +160,9 @@ mod tests {
     fn unknown_script_key_in_dwm_toml_is_rejected() {
         let err = parse_toml("[scripts]\nsetpu = 'npm install'").unwrap_err();
         assert!(format!("{err:#}").contains("setpu"));
-        // Reserved-but-unused keys are accepted.
-        let cfg = parse_toml("[scripts]\nrun = 'a'\narchive = 'b'").unwrap();
+        // `run` is reserved but accepted, as are the lifecycle hooks.
+        let cfg = parse_toml("[scripts]\nrun = 'a'\narchive = 'b'\nrelease = 'c'").unwrap();
+        assert_eq!(cfg.scripts.release.as_deref(), Some("c"));
         assert_eq!(cfg.scripts.run.as_deref(), Some("a"));
         assert_eq!(cfg.scripts.archive.as_deref(), Some("b"));
     }

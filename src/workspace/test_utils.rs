@@ -349,3 +349,24 @@ pub(super) fn rex_fixture(
         ],
     )
 }
+
+/// Give the repo a `.dwm.toml` with these `[scripts]` lines.
+pub(super) fn write_scripts(main_repo: &Path, scripts: &str) {
+    fs::write(
+        main_repo.join(".dwm.toml"),
+        format!("[scripts]\n{scripts}\n"),
+    )
+    .unwrap();
+}
+
+/// Wait for a background release script in `name` to finish.
+pub(super) fn wait_for_release(dwm: &Path, name: &crate::names::WorkspaceName) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while crate::pool::release_running(dwm, name) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "release script never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}

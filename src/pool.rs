@@ -84,6 +84,58 @@ pub fn lock(dwm: &Path) -> Result<PoolLock> {
     Ok(PoolLock { _file: file })
 }
 
+/// Take the leasing lock only if nobody holds it. Commands that merely notice
+/// a lapsed lease use this, so they never wait behind a `dwm lease` that is
+/// busy creating a member.
+pub fn try_lock(dwm: &Path) -> Result<Option<PoolLock>> {
+    let dir = leases_dir(dwm);
+    fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let path = dir.join(".lock");
+    let file = File::create(&path).with_context(|| format!("opening {}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(PoolLock { _file: file })),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => {
+            Err(e).with_context(|| format!("locking {}", path.display()))
+        }
+    }
+}
+
+/// While a background release script runs for `workspace`, this file is
+/// locked by it (see [`crate::hooks::spawn_detached`]).
+fn releasing_path(dwm: &Path, workspace: &WorkspaceName) -> PathBuf {
+    leases_dir(dwm).join(format!("{workspace}.releasing"))
+}
+
+/// Create and lock the marker saying `workspace`'s release script is running.
+/// Hand the file to the script as its stdin; the lock lasts as long as it runs.
+pub fn lock_releasing(dwm: &Path, workspace: &WorkspaceName) -> Result<File> {
+    let path = releasing_path(dwm, workspace);
+    fs::create_dir_all(leases_dir(dwm))?;
+    let file = File::create(&path).with_context(|| format!("opening {}", path.display()))?;
+    file.try_lock()
+        .map_err(|e| anyhow::anyhow!("locking {}: {e}", path.display()))?;
+    Ok(file)
+}
+
+/// Whether a background release script is still running in `workspace`.
+pub fn release_running(dwm: &Path, workspace: &WorkspaceName) -> bool {
+    let Ok(file) = File::open(releasing_path(dwm, workspace)) else {
+        return false;
+    };
+    matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock))
+}
+
+/// Forget a finished release marker, e.g. when its workspace is deleted.
+pub fn remove_releasing(dwm: &Path, workspace: &WorkspaceName) {
+    let _ = fs::remove_file(releasing_path(dwm, workspace));
+}
+
+/// Where a background release script's output goes.
+pub fn release_log_path(dwm: &Path, workspace: &WorkspaceName) -> PathBuf {
+    dwm.join("logs").join(format!("{workspace}-release.log"))
+}
+
 /// The lease on `workspace`, if there is a readable one.
 pub fn read_lease(dwm: &Path, workspace: &WorkspaceName) -> Option<Lease> {
     let text = fs::read_to_string(lease_path(dwm, workspace)).ok()?;
@@ -243,6 +295,30 @@ mod tests {
         assert!(!json.contains("rex_block"), "{json}");
         let back: Lease = serde_json::from_str(r#"{"workspace":"a-1","leased_at":5}"#).unwrap();
         assert_eq!(back.rex_block, None);
+    }
+
+    #[test]
+    fn try_lock_gives_up_while_another_holds_the_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let held = lock(tmp.path()).unwrap();
+        assert!(try_lock(tmp.path()).unwrap().is_none());
+        drop(held);
+        assert!(try_lock(tmp.path()).unwrap().is_some());
+    }
+
+    #[test]
+    fn release_marker_counts_as_running_only_while_locked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = ws("a-1");
+        assert!(!release_running(tmp.path(), &a));
+        let marker = lock_releasing(tmp.path(), &a).unwrap();
+        assert!(release_running(tmp.path(), &a));
+        assert!(lock_releasing(tmp.path(), &a).is_err(), "one at a time");
+        drop(marker);
+        // The file stays behind, but nothing holds it.
+        assert!(!release_running(tmp.path(), &a));
+        remove_releasing(tmp.path(), &a);
+        assert!(!releasing_path(tmp.path(), &a).exists());
     }
 
     #[test]

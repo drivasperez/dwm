@@ -179,8 +179,15 @@ pub(crate) fn list_entries_with_panes(
     let mut entries = Vec::with_capacity(candidates.len());
     for (c, comp) in candidates.into_iter().zip(computed) {
         let agent_status = agent_summaries.remove(c.name.as_str());
-        let lease = pool::read_lease(&dwm, &c.name)
-            .filter(|l| pool::lease_state(l, panes) == pool::LeaseState::Held);
+        let lease = match pool::read_lease(&dwm, &c.name) {
+            Some(l) if pool::lease_state(&l, panes) == pool::LeaseState::Held => Some(l),
+            Some(_) => {
+                // Its Rex pane closed since anyone last looked.
+                super::lease::notice_lapsed_lease(&dwm, &main_repo, &c.name, vcs_type, panes);
+                None
+            }
+            None => None,
+        };
         let rex_pane = panes.and_then(|p| {
             rex::pick_pane(&rex::panes_inside(p, &c.path, None)).map(rex::PaneRef::from)
         });

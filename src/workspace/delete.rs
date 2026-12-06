@@ -7,7 +7,7 @@ use crate::names::WorkspaceName;
 use crate::rex::{self, RexApi};
 use crate::workspace::layout::{self, dwm_dir, workspace_path, worktrees_dir};
 use crate::workspace::types::{DeleteOutput, OpenPanes, WorkspaceDeps, resolve_repo_root};
-use crate::{agent, pool, vcs};
+use crate::{agent, hooks, pool, vcs};
 
 /// Deletes a workspace. Returns `true` if the cwd was inside the deleted
 /// workspace and a redirect path was printed to stdout.
@@ -71,6 +71,8 @@ pub(crate) fn delete_named_workspace(
         deal_with_open_panes(rex, ws_name.as_str(), &ws_path, open_panes)?;
     }
 
+    run_archive_script(deps, root, ws_name, &ws_path);
+
     if verbose {
         eprintln!(
             "{} workspace '{}'...",
@@ -91,6 +93,7 @@ pub(crate) fn delete_named_workspace(
     // Clean up agent status files for this workspace
     agent::remove_agent_statuses_for_workspace(&dwm_dir(root), ws_name.as_str());
     let _ = pool::remove_lease(&dwm_dir(root), ws_name);
+    pool::remove_releasing(&dwm_dir(root), ws_name);
 
     if verbose {
         eprintln!("{} workspace '{}' deleted", "✓".green(), ws_name.bold());
@@ -100,6 +103,28 @@ pub(crate) fn delete_named_workspace(
         Ok(Some(root.to_path_buf()))
     } else {
         Ok(None)
+    }
+}
+
+/// Run the repo's `archive` script in the workspace about to be deleted. Any
+/// failure, including a broken `.dwm.toml`, only warns: the user asked for
+/// the workspace to go, and a script must not be able to stop that.
+fn run_archive_script(deps: &WorkspaceDeps, root: &Path, ws_name: &WorkspaceName, ws_path: &Path) {
+    let result = crate::config::load(root).and_then(|config| {
+        let ctx = hooks::HookContext {
+            workspace_path: ws_path.to_path_buf(),
+            workspace_name: ws_name.to_string(),
+            repo_root: root.to_path_buf(),
+            vcs_type: deps.backend.vcs_type(),
+            from_workspace: None,
+        };
+        hooks::run(hooks::HookKind::Archive, &config.scripts, &ctx)
+    });
+    if let Err(e) = result {
+        eprintln!(
+            "{} archive script not run: {e:#}; deleting the workspace anyway",
+            "warning:".yellow()
+        );
     }
 }
 
@@ -205,7 +230,7 @@ mod tests {
     use crate::workspace::switch::switch_workspace_inner;
     use crate::workspace::test_utils::{
         MockBackend, MockCall, git_available, init_git_repo, init_jj_repo, jj_available,
-        make_repo_with_vcs, pool_fixture, rex_fixture, with_data_dir, ws, ws_name,
+        make_repo_with_vcs, pool_fixture, rex_fixture, with_data_dir, write_scripts, ws, ws_name,
     };
     use crate::workspace::types::Placement;
 
@@ -619,5 +644,62 @@ mod tests {
         )
         .unwrap();
         assert!(pool::read_lease(&dwm, &ws_name("agents-2")).is_none());
+    }
+
+    #[test]
+    fn delete_runs_the_archive_script_in_the_workspace_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (main_repo, deps, _) =
+            pool_fixture(tmp.path(), None, &[("a", vcs::PruneVerdict::Prunable)]);
+        // The script can still see the workspace's files.
+        fs::write(ws(&main_repo, "a").join("notes"), "keep me").unwrap();
+        write_scripts(
+            &main_repo,
+            r#"archive = "cp notes \"$DWM_REPO_ROOT/archived-$DWM_WORKSPACE_NAME\"""#,
+        );
+        delete_workspace_inner(
+            &deps,
+            Some("a".into()),
+            DeleteOutput::Quiet,
+            OpenPanes::Refuse,
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(main_repo.join("archived-a")).unwrap(),
+            "keep me"
+        );
+        assert!(!ws(&main_repo, "a").exists());
+    }
+
+    #[test]
+    fn delete_goes_ahead_when_the_archive_script_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (main_repo, deps, _) = pool_fixture(
+            tmp.path(),
+            None,
+            &[
+                ("a", vcs::PruneVerdict::Prunable),
+                ("b", vcs::PruneVerdict::Prunable),
+            ],
+        );
+        write_scripts(&main_repo, "archive = 'exit 1'");
+        delete_workspace_inner(
+            &deps,
+            Some("a".into()),
+            DeleteOutput::Quiet,
+            OpenPanes::Refuse,
+        )
+        .unwrap();
+        assert!(!ws(&main_repo, "a").exists());
+        // Nor does a broken config stop it.
+        fs::write(main_repo.join(".dwm.toml"), "not toml [[").unwrap();
+        delete_workspace_inner(
+            &deps,
+            Some("b".into()),
+            DeleteOutput::Quiet,
+            OpenPanes::Refuse,
+        )
+        .unwrap();
+        assert!(!ws(&main_repo, "b").exists());
     }
 }

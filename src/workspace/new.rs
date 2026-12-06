@@ -177,7 +177,7 @@ pub(crate) fn create_workspace(
         vcs_type: deps.backend.vcs_type(),
         from_workspace: from.map(|s| s.to_string()),
     };
-    hooks::run_setup(&config.scripts, &hook_ctx)?;
+    hooks::run(hooks::HookKind::Setup, &config.scripts, &hook_ctx)?;
 
     let cd = open_new_workspace(
         deps.rex.as_deref(),

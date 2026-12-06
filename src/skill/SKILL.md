@@ -28,7 +28,7 @@ When the task is finished and your work is committed and pushed, or no longer ne
 dwm release <name>    # or plain `dwm release` from inside it
 ```
 
-A released workspace keeps its files until the next lease resets it, so release only once nothing in it still matters. Inside the Rex terminal a lease also ends when the pane that took it closes.
+A released workspace keeps its files until the next lease resets it, so release only once nothing in it still matters. If the repository has a dwm release script, `dwm release` runs it first (often to delete build output such as `target/`), so expect it to take a moment. Inside the Rex terminal a lease also ends when the pane that took it closes.
 
 ## Rules
 

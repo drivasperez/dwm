@@ -1,10 +1,11 @@
 use anyhow::{Result, bail};
 use owo_colors::OwoColorize;
 
-use crate::vcs;
 use crate::workspace::delete::{self, leased_verdict, open_panes_verdict};
 use crate::workspace::layout::{self, dwm_dir, workspace_path, worktrees_dir};
+use crate::workspace::lease;
 use crate::workspace::types::{PruneMode, PruneOutcome, WorkspaceDeps, resolve_repo_root};
+use crate::{pool, vcs};
 
 /// Delete (or, in [`PruneMode::DryRun`], list) workspaces whose work is safe to
 /// discard. Prints a redirect path to stdout if cwd was inside a deleted one.
@@ -74,7 +75,12 @@ pub(crate) fn prune_workspaces_inner(
         let ws_path = workspace_path(&worktrees, &name);
         // Check immediately before deleting so the verdict is as fresh as
         // possible when acting on it.
-        let verdict = leased_verdict(&dwm_dir(&root), &name, panes.as_deref())
+        let dwm = dwm_dir(&root);
+        let verdict = leased_verdict(&dwm, &name, panes.as_deref())
+            .or_else(|| {
+                pool::release_running(&dwm, &name)
+                    .then(|| vcs::PruneVerdict::Keep("release script still running".into()))
+            })
             .or_else(|| {
                 panes
                     .as_deref()
@@ -84,6 +90,15 @@ pub(crate) fn prune_workspaces_inner(
         match &verdict {
             vcs::PruneVerdict::Keep(reason) => {
                 eprintln!("{} {}: {}", "keep ".yellow(), name.bold(), reason);
+                // A kept workspace whose lease lapsed still gets its release
+                // script. A pruned one gets `archive` from the delete instead.
+                lease::notice_lapsed_lease(
+                    &dwm,
+                    &root,
+                    &name,
+                    deps.backend.vcs_type(),
+                    panes.as_deref(),
+                );
             }
             vcs::PruneVerdict::Prunable => match mode {
                 PruneMode::DryRun => eprintln!("{} {}", "prune".green(), name.bold()),
@@ -138,7 +153,7 @@ mod tests {
     use crate::rex::tests::{FakeRex, pane};
     use crate::workspace::test_utils::{
         MockBackend, MockCall, git_available, jj_available, make_repo_with_vcs, pool_fixture,
-        rex_fixture, run_ok, ws, ws_name,
+        rex_fixture, run_ok, wait_for_release, write_scripts, ws, ws_name,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -520,5 +535,34 @@ mod tests {
         }
         let listed = run_ok(&repo, "git", &["worktree", "list", "--porcelain"]);
         assert!(!listed.contains("/clean\n"), "{listed}");
+    }
+
+    #[test]
+    fn prune_keeps_a_member_mid_release_and_releases_a_kept_lapsed_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fake = FakeRex::new(vec![], true);
+        let (main_repo, deps, _) = pool_fixture(
+            tmp.path(),
+            Some(&fake),
+            &[
+                ("agents-1", vcs::PruneVerdict::Prunable),
+                ("agents-2", keep("1 unpushed commit")),
+            ],
+        );
+        write_scripts(&main_repo, r#"release = "touch released""#);
+        let dwm = dwm_dir(&main_repo);
+        let _running = pool::lock_releasing(&dwm, &ws_name("agents-1")).unwrap();
+        pool::write_lease(
+            &dwm,
+            &pool::Lease::new(&ws_name("agents-2"), Some("block:gone")),
+        )
+        .unwrap();
+
+        let outcome = prune_workspaces_inner(&deps, PruneMode::Delete).unwrap();
+        assert_keep_contains(&outcome, "agents-1", "release script still running");
+        assert!(ws(&main_repo, "agents-1").exists());
+        wait_for_release(&dwm, &ws_name("agents-2"));
+        assert!(ws(&main_repo, "agents-2").join("released").exists());
+        assert!(pool::read_lease(&dwm, &ws_name("agents-2")).is_none());
     }
 }

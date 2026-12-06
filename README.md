@@ -82,37 +82,44 @@ cd "$(dwm lease agents)"   # or: dwm lease agents --at <rev>
 dwm release
 ```
 
-It reuses the lowest-numbered member that isn't leased, isn't open in a Rex pane, and has nothing to lose by the same rules as `dwm prune`, moving it to a fresh change on trunk (or `--at <rev>`): for jj a new change on that revision, for git its own `<pool>-N` branch reset to it. Members with uncommitted or unpushed work are skipped, and when none is free dwm creates the next member, running your setup hooks as `dwm new` does. Leasing takes a lock, so agents leasing at the same time never get the same workspace.
+It reuses the lowest-numbered member that isn't leased, isn't open in a Rex pane, and has nothing to lose by the same rules as `dwm prune`, moving it to a fresh change on trunk (or `--at <rev>`): for jj a new change on that revision, for git its own `<pool>-N` branch reset to it. Members with uncommitted or unpushed work are skipped, and when none is free dwm creates the next member, running your setup script as `dwm new` does. Leasing takes a lock, so agents leasing at the same time never get the same workspace.
 
 `dwm setup` offers to install a [Claude Code skill](https://docs.anthropic.com/en/docs/claude-code/skills) at `~/.claude/skills/dwm/SKILL.md` that teaches agents to lease, use, and release workspaces, and keeps it current when you run setup after updating dwm. For other agents, `dwm skill` prints the same text.
 
-A lease lasts until `dwm release`. A lease taken from a Rex pane also ends when that pane closes, so a crashed agent doesn't hold its workspace forever. `dwm prune` keeps leased workspaces, and `dwm status --json` shows each lease that still holds.
+A lease lasts until `dwm release`. A lease taken from a Rex pane also ends when that pane closes, so a crashed agent doesn't hold its workspace forever. `dwm prune` keeps leased workspaces, and `dwm status --json` shows each lease that still holds. A [`release` script](#lifecycle-hooks) can clean up build output when a lease ends.
 
-## Setup hooks
+## Lifecycle hooks
 
-After `dwm new` creates a workspace, it can run a setup script (e.g. `npm install`, copy `.env`, …) so the workspace is immediately usable. Configure it via `.dwm.toml` at the repo root:
+dwm can run scripts of yours at three points in a workspace's life. Configure them via `.dwm.toml` at the repo root:
 
 ```toml
 [scripts]
-setup = "npm install && cp ../main/.env .env"
-# `run` and `archive` are reserved for future lifecycle hooks; parsed but not invoked yet
+setup = "npm install && cp ../main/.env .env"  # after a workspace is created
+release = "cargo clean"                         # when a lease ends
+archive = "rm -rf node_modules"                 # before a workspace is deleted
 ```
 
-If `.dwm.toml` is absent but a [Conductor](https://www.conductor.build/docs/reference/conductor-json) `conductor.json` exists at the repo root, dwm reads `scripts.setup` from it as a drop-in fallback. Conductor-specific fields like `runScriptMode` and `enterpriseDataPrivacy` are accepted and ignored, so an existing `conductor.json` works without edits.
+- **`setup`** runs after `dwm new` creates a workspace, and when `dwm lease` creates a new pool member, so the workspace is immediately usable. A non-zero exit prints a warning but doesn't unwind: the workspace is still created and you're still `cd`d into it.
+- **`release`** runs when a lease ends, to free disk while keeping the checkout for the next lease (`cargo clean`, `rm -rf node_modules`). `dwm release` runs it before ending the lease; if it fails, dwm warns and the lease ends anyway. A lease that ends because its Rex pane closed has no command to run it in, so the first dwm command that notices (`status`, `list`, `lease`, `prune`) starts it in the background and moves on. It runs once per lease, and its output goes to `<repo>.dwm/logs/<workspace>-release.log`. While it runs, `dwm lease` and `dwm prune` leave that workspace alone. It doesn't run when `dwm lease` reuses a member: it already ran when the member was released.
+- **`archive`** runs before `dwm delete` or `dwm prune` removes a workspace, while its files are still there. If it fails, or `.dwm.toml` can't be read, dwm warns and deletes the workspace anyway.
+
+`run` is accepted for Conductor compatibility but reserved: dwm has no "start the app" step to attach it to, so it never runs.
+
+If `.dwm.toml` is absent but a [Conductor](https://www.conductor.build/docs/reference/conductor-json) `conductor.json` exists at the repo root, dwm reads `scripts.setup` and `scripts.archive` from it as a drop-in fallback. Conductor has no leases, so `release` is read from `.dwm.toml` only. Conductor-specific fields like `runScriptMode` and `enterpriseDataPrivacy` are accepted and ignored, so an existing `conductor.json` works without edits.
 
 `.dwm.toml` itself is strict: an unknown key or table anywhere in it (a typo like `[worksapce]` or `setpu = ...`, or a setting newer than your installed dwm) is an error naming the key and the file, rather than being silently ignored.
 
-The script runs as `sh -c "<command>"` with the new workspace as its working directory. Stdout and stderr from the script are forwarded to dwm's stderr (dwm's stdout is reserved for the path the shell wrapper `cd`s into). A non-zero exit prints a warning but doesn't unwind — the workspace is still created and you're still `cd`d into it.
+Each script runs as `sh -c "<command>"` with the workspace as its working directory. Except for a `release` started in the background, stdout and stderr from the script are forwarded to dwm's stderr (dwm's stdout is reserved for the path the shell wrapper `cd`s into).
 
-The script sees these environment variables:
+Scripts see these environment variables:
 
 | Variable                   | Value                                          |
 | -------------------------- | ---------------------------------------------- |
-| `DWM_WORKSPACE_PATH`       | Absolute path of the new workspace             |
+| `DWM_WORKSPACE_PATH`       | Absolute path of the workspace                 |
 | `DWM_WORKSPACE_NAME`       | Workspace name                                 |
 | `DWM_REPO_ROOT`            | Absolute path of the original repo root        |
 | `DWM_VCS`                  | `jj` or `git`                                  |
-| `DWM_FROM_WORKSPACE`       | The `--from <name>` value, if provided         |
+| `DWM_FROM_WORKSPACE`       | `setup` only: the `--from <name>` value        |
 | `CONDUCTOR_ROOT_PATH`      | Alias of `DWM_REPO_ROOT`, for Conductor compat |
 | `CONDUCTOR_WORKSPACE_PATH` | Alias of `DWM_WORKSPACE_PATH`                  |
 | `CONDUCTOR_WORKSPACE_NAME` | Alias of `DWM_WORKSPACE_NAME`                  |
