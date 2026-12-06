@@ -1,3 +1,6 @@
+#[macro_use]
+mod ui;
+
 mod agent;
 mod cli;
 mod config;

@@ -121,10 +121,7 @@ fn run_archive_script(deps: &WorkspaceDeps, root: &Path, ws_name: &WorkspaceName
         hooks::run(hooks::HookKind::Archive, &config.scripts, &ctx)
     });
     if let Err(e) = result {
-        eprintln!(
-            "{} archive script not run: {e:#}; deleting the workspace anyway",
-            "warning:".yellow()
-        );
+        warn!("archive script not run: {e:#}; deleting the workspace anyway");
     }
 }
 
@@ -140,11 +137,7 @@ fn deal_with_open_panes(
     let panes = match rex.panes() {
         Ok(p) => p,
         Err(e) => {
-            eprintln!(
-                "{} could not check Rex for panes in '{}': {e:#}",
-                "warning:".yellow(),
-                ws_name
-            );
+            warn!("could not check Rex for panes in '{}': {e:#}", ws_name);
             return Ok(());
         }
     };

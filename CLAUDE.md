@@ -43,7 +43,7 @@ Every bug fix should include a regression test. New parsing functions and utilit
 
 ### Key patterns
 
-- **stdout vs stderr convention:** stdout is reserved for machine-readable output (paths the shell wrapper acts on). All human messages go to stderr via `eprintln!`.
+- **stdout vs stderr convention:** stdout is reserved for machine-readable output (paths the shell wrapper acts on). All human messages go to stderr via `eprintln!`. Warnings (dwm carries on after them) go through the `warn!` macro in `ui.rs`.
 - **jj template parsing:** `jj.rs` uses NUL-separated (`\0`) fields in jj templates with `\0\n` as record separator, parsed by `parse_workspace_info()`. This avoids issues with descriptions containing tabs/newlines.
 - **`latest_description()`** walks ancestors via `jj log` with revset `latest(ancestors(WS@) & description(glob:"?*"))` to find the first non-empty commit description.
 - **Rex placement:** inside Rex, `switch`/`list`/`new` focus an existing pane in the workspace or open a session (`go_to_workspace`, `open_new_workspace`) and print no path, falling back to printing the path when Rex can't switch sessions (needs Remote Control) or `--here` is passed. `delete`/`prune` check for panes in the workspace first (`OpenPanes`); the pane dwm runs in (`REX_BLOCK`) is excluded. Agent status from Rex replaces hook-file status per workspace (`agent::combine_summaries`).

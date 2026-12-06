@@ -244,7 +244,7 @@ pub fn list_all_workspace_entries() -> Result<Vec<WorkspaceEntry>> {
                 }
             }
             Err(e) => {
-                eprintln!("warning: skipping repo '{}': {}", repo_label, e);
+                warn!("skipping repo '{}': {}", repo_label, e);
             }
         }
     }

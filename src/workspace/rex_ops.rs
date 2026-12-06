@@ -56,10 +56,7 @@ pub(crate) fn open_new_workspace(
     let opened = match rex.open_session(&req) {
         Ok(o) => o,
         Err(e) if command.is_empty() => {
-            eprintln!(
-                "{} could not open a Rex session: {e:#}",
-                "warning:".yellow()
-            );
+            warn!("could not open a Rex session: {e:#}");
             return Ok(cd);
         }
         Err(e) => return Err(e.context("could not open a Rex session for the command")),
@@ -107,7 +104,7 @@ pub(crate) fn go_to_workspace(
     let panes = match rex.panes() {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("{} could not list Rex panes: {e:#}", "warning:".yellow());
+            warn!("could not list Rex panes: {e:#}");
             return Ok(cd);
         }
     };
@@ -123,10 +120,7 @@ pub(crate) fn go_to_workspace(
                 Ok(cd)
             }
             Err(e) => {
-                eprintln!(
-                    "{} could not focus the Rex pane: {e:#}",
-                    "warning:".yellow()
-                );
+                warn!("could not focus the Rex pane: {e:#}");
                 Ok(cd)
             }
         };
@@ -153,10 +147,7 @@ pub(crate) fn go_to_workspace(
             Ok(cd)
         }
         Err(e) => {
-            eprintln!(
-                "{} could not open a Rex session: {e:#}",
-                "warning:".yellow()
-            );
+            warn!("could not open a Rex session: {e:#}");
             Ok(cd)
         }
     }

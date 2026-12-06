@@ -142,11 +142,7 @@ fn follow_rename_in_rex(
         {
             match rex.rename_session(&pane.session_id, new_name) {
                 Ok(()) => relabelled.push(&pane.session_id),
-                Err(e) => eprintln!(
-                    "{} could not rename Rex session '{}': {e:#}",
-                    "warning:".yellow(),
-                    old_name
-                ),
+                Err(e) => warn!("could not rename Rex session '{}': {e:#}", old_name),
             }
         }
     }

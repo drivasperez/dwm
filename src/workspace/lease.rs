@@ -152,7 +152,7 @@ pub(crate) fn release_workspace_inner(deps: &WorkspaceDeps, name: Option<String>
         if ws_path.is_dir() {
             let ctx = hook_context(&root, &name, ws_path, deps.backend.vcs_type());
             if let Err(e) = hooks::run(hooks::HookKind::Release, &release_hooks(&root), &ctx) {
-                eprintln!("{} {e:#}; the lease ends anyway", "warning:".yellow());
+                warn!("{e:#}; the lease ends anyway");
             }
         }
     }
@@ -186,10 +186,7 @@ fn release_hooks(root: &Path) -> hooks::Hooks {
     crate::config::load(root)
         .map(|c| c.scripts)
         .unwrap_or_else(|e| {
-            eprintln!(
-                "{} {e:#}; not running the release script",
-                "warning:".yellow()
-            );
+            warn!("{e:#}; not running the release script");
             hooks::Hooks::default()
         })
 }

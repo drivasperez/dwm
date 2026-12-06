@@ -186,7 +186,7 @@ impl SeedPlan {
                     if e.downcast_ref::<io::Error>()
                         .is_some_and(|e| e.kind() == io::ErrorKind::NotFound) =>
                 {
-                    eprintln!("warning: copy source missing: {}", path.as_ref().display());
+                    warn!("copy source missing: {}", path.as_ref().display());
                 }
                 Err(e) => return Err(e),
             }
@@ -216,8 +216,8 @@ impl SeedPlan {
                 continue;
             }
             match config.copy_unignored {
-                CopyUnignored::Skip => eprintln!(
-                    "warning: not copying {}: it is not ignored at the new workspace's revision",
+                CopyUnignored::Skip => warn!(
+                    "not copying {}: it is not ignored at the new workspace's revision",
                     path.as_ref().display()
                 ),
                 CopyUnignored::Error => bail!(

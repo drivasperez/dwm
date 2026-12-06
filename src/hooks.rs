@@ -235,8 +235,8 @@ pub fn run(kind: HookKind, hooks: &Hooks, ctx: &HookContext) -> Result<()> {
             .code()
             .map(|c| c.to_string())
             .unwrap_or_else(|| "signal".to_string());
-        eprintln!(
-            "warning: {label} script failed with exit code {code}; {}",
+        warn!(
+            "{label} script failed with exit code {code}; {}",
             kind.failure_consequence()
         );
     }
